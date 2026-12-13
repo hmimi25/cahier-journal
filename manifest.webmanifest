@@ -1,16 +1,18 @@
 {
-  "name": "الدفتر اليومي — التربية البدنية",
-  "short_name": "الدفتر اليومي",
-  "lang": "ar",
-  "dir": "rtl",
+  "name": "الدفتر اليومي",
+  "short_name": "الدفتر",
+  "description": "الدفتر اليومي للتربية البدنية والرياضية",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0a5c37",
-  "theme_color": "#0a5c37",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0a0a0c",
+  "theme_color": "#0a0a0c",
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

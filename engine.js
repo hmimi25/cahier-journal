@@ -20,10 +20,9 @@
     if (s.skipI1 || cs.I1) r.add('I1'); if (s.skipI2 || cs.I2) r.add('I2'); if (s.skipK || cs.K) r.add('K');
     return r;
   }
-  const planOf = (S, g) => (S && S.plan && S.plan[g] && S.plan[g].length ? S.plan[g] : PLAN[g]);
-  function planItems(g, skips, S) {
+  function planItems(g, skips) {
     const out = [];
-    planOf(S, g).forEach((row, wi) => {
+    PLAN[g].forEach((row, wi) => {
       for (let sl = 1; sl < row.length; sl++) {
         const c = row[sl];
         if (!/^\d:/.test(c)) continue;
@@ -69,7 +68,7 @@
   function simulate(S, today) {
     const cfg = S.settings, start = P(cfg.startDate), end = P(cfg.endDate), classes = classInfo(S.timetable);
     const covered = {}, behind = {}, hist = {}, align = {}, pages = [], cache = {};
-    const itemsFor = key => { const lv = classes[key].lv, sk = skipSet(S, key), ck = group(lv) + [...sk].sort().join(); return cache[ck] || (cache[ck] = planItems(group(lv), sk, S)); };
+    const itemsFor = key => { const lv = classes[key].lv, sk = skipSet(S, key), ck = group(lv) + [...sk].sort().join(); return cache[ck] || (cache[ck] = planItems(group(lv), sk)); };
     if (cfg.introFrom && cfg.startDate > cfg.introFrom) pages.push({ type: 'intro', from: cfg.introFrom, to: ISO(new Date(start.getTime() - DAY)), note: cfg.introNote });
     let pend = null;
     const flush = () => { if (pend) { pages.push(pend); pend = null; } };
@@ -79,7 +78,7 @@
       const iso = ISO(d), sun = sundayISO(d), br = (S.breaks || []).find(b => iso >= b.from && iso <= b.to);
       if (br) { if (!pend || pend.label !== br.label) { flush(); pend = { type: 'break', label: br.label, days: [] }; } pend.days.push({ date: iso, name: DAYN[dow] }); continue; }
       flush();
-      const wk = planOf(S, 'g13').findIndex(r => r[0] === sun) + 1;
+      const wk = PLAN.g13.findIndex(r => r[0] === sun) + 1;
       const page = { type: 'day', date: iso, name: DAYN[dow], week: wk || null, slots: [], future: iso > today, domains: [] };
       slots.forEach(sl => {
         const key = sl.lv + sl.lt, info = classes[key], items = itemsFor(key), c = covered[key] || 0;
@@ -104,7 +103,7 @@
         if (s.status !== 'end') hist[key].push({ date: iso, covered: covered[key] || 0, T });
         page.slots.push(s);
       });
-      if (!page.domains.length) { const row = planOf(S, 'g13')[wk - 1]; const cd = row && [row[1], row[2]].find(x => /^\d:/.test(x)); if (cd) page.domains.push(cd.split(':')[0]); }
+      if (!page.domains.length) { const row = PLAN.g13[wk - 1]; const cd = row && [row[1], row[2]].find(x => /^\d:/.test(x)); if (cd) page.domains.push(cd.split(':')[0]); }
       pages.push(page);
     }
     flush();
@@ -115,6 +114,6 @@
     });
     return { pages, align, summary };
   }
-  root.Engine = { simulate, label, planItems, FMT, ISO, P, DAYN, group, unit, planOf };
+  root.Engine = { simulate, label, planItems, FMT, ISO, P, DAYN, group, unit };
   if (typeof module !== 'undefined') module.exports = root.Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

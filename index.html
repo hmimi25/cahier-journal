@@ -3,46 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>الدفتر اليومي — التربية البدنية والرياضية</title>
-<meta name="theme-color" content="#0a5c37">
+<meta name="theme-color" content="#0a0a0c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>الدفتر اليومي</title>
+<meta name="description" content="الدفتر اليومي للتربية البدنية والرياضية — يتماشى تلقائياً مع التدرج السنوي">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-title" content="الدفتر اليومي">
-<script>try{var t=localStorage.getItem('cj_theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/cairo-arabic-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="app">
-  <h1>الدفتر اليومي</h1>
-  <button class="hbtn" id="install">⬇ تثبيت</button>
-  <button class="hbtn" id="theme" aria-label="الوضع الليلي">🌙</button>
-</header>
-<main>
-  <section id="tab-journal" class="tab"></section>
-  <section id="tab-events" class="tab" hidden></section>
-  <section id="tab-timetable" class="tab" hidden></section>
-  <section id="tab-plan" class="tab" hidden></section>
-  <section id="tab-units" class="tab" hidden></section>
-  <section id="tab-settings" class="tab" hidden></section>
-</main>
-<nav id="tabs">
-  <button data-tab="journal" class="on"><i>📖</i>الدفتر</button>
-  <button data-tab="events"><i>🚫</i>الغياب</button>
-  <button data-tab="timetable"><i>🕘</i>الزمن</button>
-  <button data-tab="plan"><i>🗓️</i>المخطط</button>
-  <button data-tab="units"><i>🎯</i>المقاطع</button>
-  <button data-tab="settings"><i>⚙️</i>الإعدادات</button>
-</nav>
-<dialog id="help"><div id="helpbody"></div><form method="dialog"><button class="b wide">حسناً</button></form></dialog>
-<div id="toast" role="status" hidden></div>
+<div class="bg"></div>
+<main id="view"></main>
+<nav id="nav" class="dock no-print" aria-label="التنقل"></nav>
+<div id="sheet-root"></div>
+<div id="toast"></div>
 <script src="base_units.js"></script>
 <script src="data.js"></script>
 <script src="engine.js"></script>
-<script src="sheet.js"></script>
-<script src="pdfimport.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
