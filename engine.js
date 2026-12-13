@@ -42,8 +42,9 @@
     return m;
   }
   function unit(S, lv, code) {
-    const u = ((S.units || {})[lv] || {})[code] || (BASE_UNITS[lv] || {})[code];
-    return u || null;
+    const a = ((S.units || {})[lv] || {})[code], b = (BASE_UNITS[lv] || {})[code];
+    if (!a && !b) return null;
+    return { o: (a && a.o) || (b && b.o) || '', c: (a && a.c) || (b && b.c) || '' };
   }
   function matchEvent(S, iso, slot) {
     const key = slot.lv + slot.lt + '@' + slot.t1;

@@ -225,6 +225,20 @@ ${ev.scope === 'custom' ? `<div class="fld chiprow" style="flex-wrap:wrap">${sl.
 
   /* ---------------- المقاطع ---------------- */
   let uSel = { lv: 1, dom: 2 };
+  /* قراءة نص منسوخ من Excel: يدعم الخلايا متعددة الأسطر (بين علامتي تنصيص) والتنصيص المزدوج */
+  function parseTSV(text) {
+    const rows = []; let row = [], cur = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"' && cur === '') q = true;
+      else if (ch === '\t') { row.push(cur); cur = ''; }
+      else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+      else if (ch !== '\r') cur += ch;
+    }
+    row.push(cur); rows.push(row);
+    return rows.map(r => r.map(x => x.trim())).filter(r => r.some(x => x));
+  }
   function domainCodes(lv, dom) {
     const rows = PLAN[E.group(lv)], seen = [];
     rows.forEach(r => { for (let i = 1; i < r.length; i++) if (/^\d:/.test(r[i]) && r[i].split(':')[0] == dom && seen.indexOf(r[i]) < 0) seen.push(r[i]); });
@@ -238,7 +252,11 @@ ${ev.scope === 'custom' ? `<div class="fld chiprow" style="flex-wrap:wrap">${sl.
 <div class="glass pad"><div class="chiprow" style="flex-wrap:wrap">${[1, 2, 3, 4, 5].map(v => `<button class="chipb ${uSel.lv === v ? 'on' : ''}" data-l="${v}">السنة ${v}</button>`).join('')}</div>
 <div class="seg mt" id="uD" style="display:flex">${[1, 2, 3].map(v => `<button data-d="${v}" class="${uSel.dom === v ? 'on' : ''}" style="flex:1">${PLAN.domains[v]}</button>`).join('')}</div>
 <div class="row mt" style="align-items:center"><div class="grow"><div class="prog"><i style="width:${codes.length ? filled / codes.length * 100 : 0}%"></i></div></div><b>${filled}/${codes.length}</b></div></div>
-<details class="glass mt"><summary>لصق من Excel ${ic('chev', 18)}</summary><div class="in"><div class="mute sm" style="margin-bottom:8px">الصق أسطراً مفصولة بـ Tab (التعلمات ⇥ محتوى التعلم) بترتيب الحصص أدناه.</div><textarea class="inp" id="ub" placeholder="التعلمات ⇥ محتوى التعلم"></textarea><button class="btn-gl mt" id="ubb">تعبئة الحقول</button></div></details>
+<details class="glass mt"><summary>لصق من Excel ${ic('chev', 18)}</summary><div class="in"><div class="mute sm" style="margin-bottom:8px">انسخ الأعمدة من Excel والصقها هنا؛ تُوزَّع الأسطر على الحصص بالترتيب الظاهر أدناه وتُحفظ مباشرة.</div>
+<div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px"><select class="inp" id="ubo" style="flex:1;min-width:170px"><option value="oc">العمود 1: التعلمات · العمود 2: المحتوى</option><option value="co">العمود 1: المحتوى · العمود 2: التعلمات</option><option value="xoc">تجاهل العمود 1 · ثم التعلمات · ثم المحتوى</option><option value="xco">تجاهل العمود 1 · ثم المحتوى · ثم التعلمات</option></select>
+<select class="inp" id="ubt" style="flex:1;min-width:150px"><option value="all">توزيع على كل الحصص</option><option value="U">الوحدات التعلمية فقط</option></select></div>
+<label class="sm" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="ubh"> السطر الأول عناوين (تجاهله)</label>
+<textarea class="inp" id="ub" placeholder="التعلمات ⇥ محتوى التعلم"></textarea><button class="btn-gl mt" id="ubb">تعبئة وحفظ</button></div></details>
 <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px">${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; return `<div class="glass ucard"><h3><span class="num">${i + 1}</span>${esc(E.label(c, uSel.lv))}</h3>
 <label class="f">الأهداف التعليمية (التعلمات)<textarea class="inp" data-c="${esc(c)}" data-k="o">${esc(u.o)}</textarea></label>
 <label class="f">محتوى التعلم<textarea class="inp" data-c="${esc(c)}" data-k="c" style="min-height:62px">${esc(u.c)}</textarea></label></div>`; }).join('')}</div>
@@ -251,7 +269,17 @@ ${ev.scope === 'custom' ? `<div class="fld chiprow" style="flex-wrap:wrap">${sl.
       codes.forEach(c => { const o = $('textarea[data-c="' + c + '"][data-k="o"]').value.trim(), ct = $('textarea[data-c="' + c + '"][data-k="c"]').value.trim(); S.units[uSel.lv][c] = { o: o, c: ct }; });
       save(); toast('تم الحفظ'); vUnits();
     };
-    $('#ubb').onclick = () => { $('#ub').value.split('\n').filter(l => l.trim()).forEach((l, i) => { const p = l.split('\t'); if (!codes[i]) return; $('textarea[data-c="' + codes[i] + '"][data-k="o"]').value = (p[0] || '').trim(); $('textarea[data-c="' + codes[i] + '"][data-k="c"]').value = (p[1] || '').trim(); }); toast('عُبّئت الحقول — اضغط حفظ'); };
+    $('#ubb').onclick = () => {
+      const mode = $('#ubo').value, only = $('#ubt').value, skip = mode[0] === 'x' ? 1 : 0, order = mode.slice(skip);
+      let rows = parseTSV($('#ub').value);
+      if ($('#ubh').checked) rows = rows.slice(1);
+      if (!rows.length) { toast('الصق البيانات أولاً'); return; }
+      const targets = codes.filter(c => only !== 'U' || c.split(':')[1] === 'U'), n = Math.min(rows.length, targets.length);
+      S.units[uSel.lv] = S.units[uSel.lv] || {};
+      for (let i = 0; i < n; i++) { const a1 = rows[i][skip] || '', b1 = rows[i][skip + 1] || ''; S.units[uSel.lv][targets[i]] = order === 'oc' ? { o: a1, c: b1 } : { o: b1, c: a1 }; }
+      save(); vUnits();
+      toast(rows.length === targets.length ? 'عُبّئت وحُفظت ' + n + ' حصة' : 'عُبّئت ' + n + ' حصة — الأسطر: ' + rows.length + ' والحصص: ' + targets.length);
+    };
     $('#ue').onclick = () => download('units.json', JSON.stringify(S.units, null, 1));
     $('#ui').onchange = ev => readFile(ev, t => { const o = JSON.parse(t); Object.keys(o).forEach(lv => { S.units[lv] = Object.assign(S.units[lv] || {}, o[lv]); }); save(); toast('تم الاستيراد'); vUnits(); });
   }
