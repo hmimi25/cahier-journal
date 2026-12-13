@@ -90,7 +90,31 @@
     if (recs.length) return recs.map(r => r.o + '\t' + r.c);
     return [].concat(...pages).filter(l => l.cells.length > 1).map(l => { const a = l.cells.slice().sort((x, y) => y.s.length - x.s.length); return a[0].s + '\t' + a[1].s; });
   }
+  /* دفعة واحدة: يفرز الأسطر حسب السنة والميدان اعتماداً على العناوين (واسم الملف) */
+  const LV = [/ولى|ولي(?![ةه])/, /ثاني/, /ثالث/, /رابع/, /خامس/];
+  const DOM = [/وضعيات\s*و\s*ال?تنق/, /الحركات القاعدية/, /الهيكلة\s*و/];
+  function levelOf(t) {
+    const m = t.match(/(?:السنة|سنة|المستوى)\s*[:：\-]?\s*(\S+)/);
+    if (!m) return 0;
+    const w = m[1]; if (/^[1-5]$/.test(w)) return +w;
+    return LV.findIndex(r => r.test(w)) + 1;
+  }
+  const domainOf = t => DOM.findIndex(r => r.test(t)) + 1;
+  function split(pages, name) {
+    const file = name.replace(/\.pdf$/i, '').replace(/[_\-]+/g, ' ');
+    let lv = levelOf(file) || +(file.match(/(?:^| )(?:س|as|annee)? ?([1-5])(?= |$)/i) || [])[1] || 0, dom = domainOf(file);
+    const groups = new Map();
+    pages.forEach(lines => lines.forEach(l => {
+      const t = l.cells.map(c => c.s).join(' ');
+      if (!/(^|[\s|])[أا]ن (ي|ت)/.test(t)) { lv = levelOf(t) || lv; dom = domainOf(t) || dom; }
+      const k = lv + ':' + dom;
+      if (!groups.has(k)) groups.set(k, { lv, dom, lines: [] });
+      groups.get(k).lines.push(l);
+    }));
+    return [...groups.values()].map(g => ({ lv: g.lv, dom: g.dom, file: name, rows: parseUnits([g.lines]) })).filter(g => g.rows.length);
+  }
+
   const plain = pages => pages.map(p => p.map(l => l.cells.map(c => c.s).join('\t')).join('\n')).join('\n\n');
 
-  root.PdfImport = { read, parsePlan, parseUnits, plain };
+  root.PdfImport = { read, parsePlan, parseUnits, split, plain };
 })(window);
