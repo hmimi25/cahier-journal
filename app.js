@@ -2,205 +2,297 @@
   'use strict';
   const E = Engine, KEY = 'cj_state_v1';
   const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clone = o => JSON.parse(JSON.stringify(o));
   const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const addDays = (iso, n) => E.ISO(new Date(E.P(iso).getTime() + n * 86400000));
   let S = load();
-  let view = { from: '', to: '', mode: 'all' };
+  const pageHTML = makeSheet(() => S, esc);
 
+  function normalize(o) {
+    const n = Object.assign(clone(DEFAULT_STATE), o, { settings: Object.assign(clone(DEFAULT_STATE.settings), o.settings || {}) });
+    /* ترقية من النسخة 1: آخر يوم الافتراضي القديم يصبح نهاية السنة */
+    if (!(o.v >= 2) && n.settings.endDate === '2026-12-16') n.settings.endDate = DEFAULT_STATE.settings.endDate;
+    n.v = 2;
+    return n;
+  }
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (raw) { const o = JSON.parse(raw); return Object.assign(clone(DEFAULT_STATE), o, { settings: Object.assign(clone(DEFAULT_STATE.settings), o.settings || {}) }); } } catch (e) {}
+    try { const raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch (e) {}
     return clone(DEFAULT_STATE);
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('تعذّر الحفظ في هذا المتصفح'); } }
+  let toastT;
+  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3000); }
   const classesOf = () => { const m = {}; Object.values(S.timetable).forEach(a => a.forEach(s => { m[s.lv + s.lt] = { lv: +s.lv, lt: s.lt }; })); return Object.keys(m).sort().map(k => Object.assign({ key: k }, m[k])); };
 
-  /* ---------------- تبويبات ---------------- */
-  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab));
+  /* ---------------- التبويبات والمظهر ---------------- */
+  let tab = 'journal';
+  const render = () => ({ journal: rJournal, events: rEvents, timetable: rTimetable, plan: rPlan, units: rUnits, settings: rSettings })[tab]();
   function show(t) {
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-    document.querySelectorAll('.tab').forEach(s => s.hidden = s.id !== 'tab-' + t);
-    ({ journal: rJournal, events: rEvents, timetable: rTimetable, units: rUnits, settings: rSettings })[t]();
+    tab = t;
+    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    $$('.tab').forEach(s => s.hidden = s.id !== 'tab-' + t);
+    window.scrollTo(0, 0); render();
   }
+  $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab));
+  function paintTheme() { const d = document.documentElement.dataset.theme === 'dark'; $('#theme').textContent = d ? '☀️' : '🌙'; $('meta[name=theme-color]').content = d ? '#0d1310' : '#0a5c37'; }
+  $('#theme').onclick = () => { const h = document.documentElement; h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('cj_theme', h.dataset.theme); } catch (e) {} paintTheme(); };
+  paintTheme();
+
+  /* ---------------- التثبيت كتطبيق ---------------- */
+  let prompt_ = null;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone()) $('#install').hidden = true;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt_ = e; $('#install').hidden = false; });
+  window.addEventListener('appinstalled', () => { prompt_ = null; $('#install').hidden = true; toast('تم تثبيت التطبيق'); });
+  $('#install').onclick = async () => {
+    if (prompt_) { prompt_.prompt(); await prompt_.userChoice; prompt_ = null; return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    $('#helpbody').innerHTML = ios ? '<b>على الآيفون (Safari):</b><br>1. اضغط زر المشاركة ⬆️<br>2. اختر «إضافة إلى الشاشة الرئيسية»<br>3. اضغط «إضافة»'
+      : '<b>على أندرويد (Chrome):</b><br>1. افتح قائمة المتصفح ⋮<br>2. اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»<br><span class="muted">افتح الرابط في Chrome مباشرة، لا من داخل تطبيق آخر.</span>';
+    $('#help').showModal();
+  };
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   /* ---------------- الدفتر ---------------- */
-  const HEADER = dom => `<div class="gov">الجمهورية الجزائرية الديمقراطية الشعبية — وزارة التربية الوطنية</div>
-<div class="titlebar">الدفتر اليومي</div>
-<table class="info"><tr><td style="width:55%"><span class="lb">اسم المؤسسة :</span> ${esc(S.settings.school)}</td>
-<td style="width:45%"><span class="lb">الميدان :</span> ${esc(dom || '')}</td></tr></table><div class="gap"></div>`;
-  const THEAD = '<colgroup><col style="width:19%"><col style="width:13%"><col style="width:29%"><col style="width:24%"><col style="width:15%"></colgroup><thead><tr><th>التاريخ والساعة</th><th>رقم الوحدة</th><th>الأهداف التعليمية</th><th>محتوى التعلم</th><th>ملاحظات</th></tr></thead>';
-  const FOOT = '<div class="foot"><div class="cap">للتوقيع</div><table class="sign"><tr><td><span class="box"></span>الأستاذ(ة)</td><td><span class="box"></span>المدير(ة)</td><td><span class="box"></span>المفتش</td></tr></table></div>';
-  const bdi = d => `<bdi dir="ltr">${E.FMT(d)}</bdi>`;
-  const bar = (name, extra, dateHtml, tag) => `<tr class="day"><td colspan="5"><div class="bar"><span class="rt"><span class="dn">${name}</span><span class="dx">${extra || ''}</span>${tag || ''}</span><span class="dd">${dateHtml}</span></div></td></tr>`;
-  const chips = (lv, lt) => `<div class="cls"><span class="chip y">سنة</span><span class="chip n">${lv}</span><span class="chip l">${esc(lt)}</span></div>`;
-  const page = (dom, inner) => `<section class="page">${HEADER(dom)}<table class="main">${THEAD}<tbody>${inner}</tbody></table>${FOOT}</section>`;
-  function slotRow(s) {
-    const left = `<td class="slot">${chips(s.lv, s.lt)}<div class="time"><bdi dir="ltr">${s.t1} - ${s.t2}</bdi></div></td>`;
-    const blank = '<td class="blank"></td><td class="blank"></td><td class="blank"></td>';
-    if (s.status === 'end') return `<tr class="r">${left}${blank}<td class="n">انتهت الحصص المبرمجة</td></tr>`;
-    if (s.status === 'missed') return `<tr class="r">${left}${blank}<td class="n red">لم تنجز الحصة بسبب ${esc(s.reason)}</td></tr>`;
-    const lab = s.labels.map(x => `<div class="lab">${esc(x)}</div>`).join('<div class="plus">+</div>');
-    const bul = L => L.map(x => `<div class="it">${L.length > 1 ? '• ' : ''}${esc(x)}</div>`).join('') || (s.missing ? '<div class="nodata">لم تُدخل بيانات هذه الحصة (تبويب «المقاطع التعلمية»)</div>' : '');
-    if (s.status === 'sick') return `<tr class="r">${left}<td class="u">${lab}</td><td class="t">${bul(s.obj)}</td><td class="t">${bul(s.cnt)}</td><td class="n red">لم تنجز الحصة بسبب ${esc(s.reason)}</td></tr>`;
-    const notes = [];
-    if (s.merged) notes.push(s.lv <= 3 ? 'دمج وحدتين لمواكبة التدرج السنوي' : 'دمج حصتين لمواكبة التدرج السنوي');
-    if (s.aligned) notes.push('✔ تطابق مع التدرج السنوي ابتداءً من هذه الحصة');
-    return `<tr class="r">${left}<td class="u">${lab}</td><td class="t">${bul(s.obj)}</td><td class="t">${bul(s.cnt)}</td><td class="n">${notes.map(x => `<div class="nt${x[0] === '✔' ? ' ok' : ''}">${esc(x)}</div>`).join('')}</td></tr>`;
+  const view = { range: 'week', anchor: todayISO(), from: '', to: '', layout: innerWidth < 760 ? 'cards' : 'sheet' };
+  const dateOf = p => p.date || (p.days ? p.days[0].date : p.from);
+  function bounds() {
+    const a = view.anchor, s = S.settings;
+    if (view.range === 'day') return [a, a];
+    if (view.range === 'week') { const sun = addDays(a, -E.P(a).getUTCDay()); return [sun, addDays(sun, 6)]; }
+    if (view.range === 'month') { const m = a.slice(0, 7), n = E.P(m + '-01'); n.setUTCMonth(n.getUTCMonth() + 1); return [m + '-01', addDays(E.ISO(n), -1)]; }
+    if (view.range === 'year') return [s.introFrom || s.startDate, s.endDate];
+    return [view.from || s.startDate, view.to || s.endDate];
   }
-  function pageHTML(p) {
-    if (p.type === 'intro') return page('', bar('الفترة السابقة لبدء العمل', '', `من <bdi dir="ltr">${E.FMT(p.from)}</bdi> إلى <bdi dir="ltr">${E.FMT(p.to)}</bdi>`) + `<tr class="big"><td colspan="5" class="bigtxt red">${esc(p.note)}</td></tr>`);
-    if (p.type === 'break') return page('', p.days.map(d => bar(d.name, '', bdi(d.date)) + `<tr class="big short"><td colspan="5" class="bigtxt">${esc(p.label)}</td></tr>`).join(''));
-    const dom = p.domains.map(d => PLAN.domains[d]).join(' / ');
-    return page(dom, bar(p.name, p.week ? '· الأسبوع ' + p.week : '', bdi(p.date), p.future ? '<span class="future-tag">حصة مقررة</span>' : '') + p.slots.map(slotRow).join(''));
+  function move(dir) {
+    if (view.range === 'month') { const d = E.P(view.anchor.slice(0, 7) + '-01'); d.setUTCMonth(d.getUTCMonth() + dir); view.anchor = E.ISO(d); }
+    else view.anchor = addDays(view.anchor, dir * (view.range === 'week' ? 7 : 1));
+    rJournal();
+  }
+  function cardHTML(p, from, to) {
+    if (p.type === 'intro') return `<div class="day-h">من ${E.FMT(p.from)} إلى ${E.FMT(p.to)}</div><div class="card ses missed">${esc(p.note)}</div>`;
+    if (p.type === 'break') { const d = p.days.filter(x => x.date >= from && x.date <= to); return d.length ? `<div class="card"><h2>${esc(p.label)}</h2><div class="muted">${E.FMT(d[0].date)} — ${E.FMT(d[d.length - 1].date)}</div></div>` : ''; }
+    const ses = p.slots.map(s => {
+      const head = `<header><span>سنة ${s.lv} ${esc(s.lt)}</span><bdi dir="ltr" class="muted">${esc(s.t1)} - ${esc(s.t2)}</bdi></header>`;
+      if (s.status === 'end') return `<div class="card ses">${head}<p class="muted">انتهت الحصص المبرمجة</p></div>`;
+      const why = `<div class="note">لم تنجز الحصة بسبب ${esc(s.reason)}</div>`;
+      if (s.status === 'missed') return `<div class="card ses missed">${head}${why}</div>`;
+      const txt = (t, a) => a.length ? `<p><b>${t}:</b> ${a.map(esc).join('<br>• ')}</p>` : '';
+      return `<div class="card ses${s.status === 'sick' ? ' missed' : ''}">${head}<h3>${s.labels.map(esc).join(' + ')}</h3>${txt('الهدف', s.obj)}${txt('المحتوى', s.cnt)}${s.missing ? '<p class="muted">لم تُدخل بيانات هذه الحصة (تبويب «المقاطع»)</p>' : ''}${s.status === 'sick' ? why : ''}${s.merged ? '<div class="note good">دمج حصتين لمواكبة التدرج السنوي</div>' : ''}${s.aligned ? '<div class="note good">✔ تطابق مع التدرج السنوي</div>' : ''}</div>`;
+    }).join('');
+    return `<div class="day-h"><span>${p.name} <bdi dir="ltr">${E.FMT(p.date)}</bdi>${p.week ? ` <span class="muted">· الأسبوع ${p.week}</span>` : ''}</span><button class="b sec" data-miss="${p.date}">لم أعمل</button></div>${ses}`;
   }
   function rJournal() {
-    const t = todayISO(), r = E.simulate(S, t);
-    if (!view.from) { view.from = S.settings.startDate; view.to = S.settings.endDate; }
-    const dateOf = p => p.date || (p.days ? p.days[0].date : p.from);
-    let pages = r.pages.filter(p => { const d = dateOf(p); return d >= view.from && d <= view.to && (view.mode === 'all' || (view.mode === 'past' ? d <= t : d > t)); });
+    const t = todayISO(), r = E.simulate(S, t), [from, to] = bounds();
+    const inR = p => p.type === 'break' ? p.days.some(d => d.date >= from && d.date <= to) : p.type === 'intro' ? p.from <= to && p.to >= from : p.date >= from && p.date <= to;
+    const pages = r.pages.filter(inR);
     const sumRows = r.summary.map(x => {
-      const st = x.diff == null ? '—' : x.diff === 0 ? '<span class="ok">مطابق</span>' : x.diff > 0 ? `<span class="ok">متقدم بـ ${x.diff}</span>` : `<span class="bad">متأخر بـ ${-x.diff}</span>`;
-      return `<tr><td>سنة ${x.lv} ${esc(x.lt)}</td><td>${x.covered} / ${x.total}</td><td>${x.next ? esc(x.next) : 'انتهى'}</td><td>${st}</td><td>${x.align.map(E.FMT).join('، ') || '—'}</td></tr>`;
+      const st = x.diff == null ? '—' : x.diff === 0 ? '<span class="ok">مطابق</span>' : x.diff > 0 ? `<span class="ok">متقدم ${x.diff}</span>` : `<span class="bad">متأخر ${-x.diff}</span>`;
+      return `<tr><td>سنة ${x.lv} ${esc(x.lt)}</td><td>${x.covered}/${x.total}</td><td>${x.next ? esc(x.next) : 'انتهى'}</td><td>${st}</td></tr>`;
     }).join('');
+    const seg = (id, cur, list) => `<div class="seg" id="${id}">${list.map(([v, n]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const nav = ['day', 'week', 'month'].includes(view.range);
     $('#tab-journal').innerHTML = `
-<div class="card no-print"><h2>وضع الأقسام اليوم (${E.FMT(t)})</h2>
-<table class="t"><tr><th>القسم</th><th>الحصص المنجزة</th><th>الحصة القادمة</th><th>مقارنة بالتدرج السنوي</th><th>تواريخ التطابق</th></tr>${sumRows}</table>
-<p class="muted">يُحسب كل شيء تلقائياً: عند إضافة يوم لم تعمل فيه تُسجَّل الملاحظة وتُعوَّض الحصص بدمج الوحدات حتى يتطابق كل قسم مع التدرج.</p></div>
-<div class="card no-print"><div class="row">
-<label class="f">من<input type="date" id="vf" value="${view.from}"></label>
-<label class="f">إلى<input type="date" id="vt" value="${view.to}"></label>
-<label class="f">العرض<select id="vm"><option value="all">كل الأيام</option><option value="past">الماضي فقط</option><option value="future">القادم فقط</option></select></label>
-<button class="b" id="pr">طباعة / حفظ PDF</button></div>
-<div class="muted">${pages.length} صفحة. عند الطباعة اختر «حفظ بصيغة PDF» وحجم A4 وأزل الرأس والتذييل.</div></div>
-<div class="sheetwrap" id="sheets">${pages.map(pageHTML).join('')}</div>`;
-    $('#vm').value = view.mode;
-    ['vf', 'vt', 'vm'].forEach(id => $('#' + id).onchange = () => { view.from = $('#vf').value; view.to = $('#vt').value; view.mode = $('#vm').value; rJournal(); });
+<div class="no-print">
+<div class="card">${seg('vr', view.range, [['day', 'اليوم'], ['week', 'الأسبوع'], ['month', 'الشهر'], ['year', 'السنة'], ['custom', 'فترة']])}
+${view.range === 'custom' ? `<div class="row"><label class="f">من<input type="date" id="vf" value="${from}"></label><label class="f">إلى<input type="date" id="vt" value="${to}"></label></div>` : ''}
+${nav ? `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><button class="b sec" id="prev" aria-label="السابق">›</button><b><bdi dir="ltr">${E.FMT(from)}${from !== to ? ' – ' + E.FMT(to) : ''}</bdi></b><button class="b sec" id="next" aria-label="التالي">‹</button></div>` : ''}
+${seg('vl', view.layout, [['cards', 'بطاقات'], ['sheet', 'ورقة A4']])}
+<button class="b wide" id="pr">🖨️ طباعة / حفظ PDF (${pages.length} صفحة)</button></div>
+<details class="card"><summary>وضع الأقسام مقارنة بالتدرج</summary><div class="scroll"><table class="t"><tr><th>القسم</th><th>المنجز</th><th>القادمة</th><th>الوضع</th></tr>${sumRows}</table></div></details>
+${view.layout === 'cards' ? pages.map(p => cardHTML(p, from, to)).join('') : ''}
+${pages.length ? '' : '<div class="card muted">لا توجد حصص في هذه الفترة.</div>'}
+</div>
+<div class="sheetwrap${view.layout === 'cards' ? ' off' : ''}" id="sheets">${pages.map(pageHTML).join('')}</div>`;
+    $$('#vr button').forEach(b => b.onclick = () => { view.range = b.dataset.v; view.anchor = todayISO(); rJournal(); });
+    $$('#vl button').forEach(b => b.onclick = () => { view.layout = b.dataset.v; rJournal(); });
+    $$('#vf,#vt').forEach(el => el.onchange = () => { view.from = $('#vf').value; view.to = $('#vt').value; rJournal(); });
+    if (nav) { $('#prev').onclick = () => move(-1); $('#next').onclick = () => move(1); }
+    $$('[data-miss]').forEach(b => b.onclick = () => { newDate = b.dataset.miss; editIdx = -1; show('events'); });
     $('#pr').onclick = () => window.print();
     fit();
   }
-  function fit() { const w = $('#sheets'); if (!w) return; const px = 210 * 96 / 25.4, z = Math.min(1, (window.innerWidth - 16) / px); w.style.zoom = z; }
+  function fit() { const w = $('#sheets'); if (!w) return; const px = 210 * 96 / 25.4; w.style.zoom = Math.min(1, ($('main').clientWidth - 24) / px); }
   window.addEventListener('resize', fit);
 
   /* ---------------- أيام لم أعمل فيها ---------------- */
   const REASONS = ['المرض', 'الاجتماع التنسيقي لأساتذة التربية البدنية والرياضية', 'حضور نصف يوم تكويني', 'الانتخابات (المؤسسة مركز اقتراع)', 'سباق العدو الريفي المدرسي', 'إضراب', 'ظروف جوية', 'غياب شخصي'];
-  let editIdx = -1;
+  let editIdx = -1, newDate = '';
   function rEvents() {
-    const evs = S.events.map((e, i) => ({ e, i })).sort((a, b) => a.e.date.localeCompare(b.e.date));
+    const evs = S.events.map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date));
     const scopeTxt = { all: 'اليوم كله', am: 'الفترة الصباحية', pm: 'بعد الظهر', custom: 'أقسام محددة' };
     $('#tab-events').innerHTML = `
 <div class="card"><h2>${editIdx >= 0 ? 'تعديل يوم' : 'إضافة يوم لم أعمل فيه'}</h2>
 <div class="row"><label class="f">التاريخ<input type="date" id="ed"></label>
-<label class="f">الحصص التي لم تُنجز<select id="es"><option value="all">اليوم كله</option><option value="am">الفترة الصباحية</option><option value="pm">بعد الظهر</option><option value="custom">أقسام محددة…</option></select></label>
-<label class="f" style="flex:1;min-width:230px">السبب<input id="er" list="rs" placeholder="مثال: المرض"></label><datalist id="rs">${REASONS.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
+<label class="f">الحصص التي لم تُنجز<select id="es">${Object.entries(scopeTxt).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label></div>
+<div class="row"><label class="f">السبب<input id="er" list="rs" placeholder="مثال: المرض"></label><datalist id="rs">${REASONS.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
 <div id="ec" class="chips" style="margin-bottom:8px"></div>
-<label><input type="checkbox" id="ek"> اكتب المحتوى الذي كان مقرراً مع الملاحظة (مثل أيام المرض)</label>
-<div class="row" style="margin-top:10px"><button class="b" id="ea">${editIdx >= 0 ? 'حفظ التعديل' : 'إضافة'}</button>${editIdx >= 0 ? '<button class="b sec" id="ex">إلغاء</button>' : ''}</div>
-<p class="muted">تُكتب في خانة الملاحظات: «لم تنجز الحصة بسبب …» وتُعوَّض الحصص الفائتة تلقائياً بدمج وحدتين (دون دمج الإدماجية أو التقويم).</p></div>
-<div class="card"><h2>الأيام المسجَّلة</h2><table class="t"><tr><th>التاريخ</th><th>الحصص</th><th>السبب</th><th>المحتوى</th><th></th></tr>
-${evs.map(({ e, i }) => `<tr><td>${E.FMT(e.date)}</td><td>${scopeTxt[e.scope]}${e.scope === 'custom' ? ' (' + (e.keys || []).length + ')' : ''}</td><td>${esc(e.reason)}</td><td>${e.showContent ? 'يُعرض' : '—'}</td><td><button class="b sec" data-ed="${i}">تعديل</button> <button class="b del" data-dl="${i}">حذف</button></td></tr>`).join('') || '<tr><td colspan="5">لا شيء</td></tr>'}</table></div>`;
+<label class="c"><input type="checkbox" id="ek"> اكتب المحتوى المقرر مع الملاحظة (مثل أيام المرض)</label>
+<div class="row" style="margin-top:8px"><button class="b" id="ea" style="flex:1">${editIdx >= 0 ? 'حفظ التعديل' : 'إضافة'}</button>${editIdx >= 0 ? '<button class="b sec" id="ex">إلغاء</button>' : ''}</div>
+<p class="muted">تُعوَّض الحصص الفائتة تلقائياً بدمج حصتين (دون دمج الإدماجية أو التقويم).</p></div>
+${evs.map(({ e, i }) => `<div class="card ses missed"><header><bdi dir="ltr">${E.FMT(e.date)}</bdi><span class="muted">${scopeTxt[e.scope] || ''}${e.scope === 'custom' ? ' (' + (e.keys || []).length + ')' : ''}</span></header><p>${esc(e.reason)}${e.showContent ? ' <span class="muted">· يُعرض المحتوى</span>' : ''}</p><div class="row"><button class="b sec" data-ed="${i}">تعديل</button><button class="b del" data-dl="${i}">حذف</button></div></div>`).join('')}`;
     const cur = editIdx >= 0 ? S.events[editIdx] : null;
     if (cur) { $('#ed').value = cur.date; $('#es').value = cur.scope; $('#er').value = cur.reason; $('#ek').checked = !!cur.showContent; }
+    else if (newDate) { $('#ed').value = newDate; newDate = ''; }
     const drawC = () => {
       const d = $('#ed').value, box = $('#ec'); box.innerHTML = '';
       if ($('#es').value !== 'custom' || !d) return;
       const dow = E.P(d).getUTCDay(), sel = (cur && cur.date === d && cur.keys) || [];
-      (S.timetable[dow] || []).forEach(s => { const k = s.lv + s.lt + '@' + s.t1; box.insertAdjacentHTML('beforeend', `<label class="pill"><input type="checkbox" value="${esc(k)}" ${sel.includes(k) ? 'checked' : ''}> سنة ${s.lv} ${esc(s.lt)} (${s.t1})</label>`); });
+      (S.timetable[dow] || []).forEach(s => { const k = s.lv + s.lt + '@' + s.t1; box.insertAdjacentHTML('beforeend', `<label class="pill"><input type="checkbox" value="${esc(k)}" ${sel.includes(k) ? 'checked' : ''}> سنة ${esc(s.lv)} ${esc(s.lt)} (${esc(s.t1)})</label>`); });
       if (!box.children.length) box.innerHTML = '<span class="muted">لا حصص في هذا اليوم حسب استعمال الزمن</span>';
-      box.insertAdjacentHTML('afterbegin', '<span class="muted">حدّد الحصص التي لم تُنجز:</span>');
     };
     $('#es').onchange = drawC; $('#ed').onchange = drawC; drawC();
     $('#ea').onclick = () => {
       const date = $('#ed').value, reason = $('#er').value.trim();
-      if (!date || !reason) return alert('أدخل التاريخ والسبب');
+      if (!date || !reason) return toast('أدخل التاريخ والسبب');
       const ev = { date, scope: $('#es').value, reason, showContent: $('#ek').checked };
-      if (ev.scope === 'custom') ev.keys = [...document.querySelectorAll('#ec input:checked')].map(x => x.value);
+      if (ev.scope === 'custom') { ev.keys = $$('#ec input:checked').map(x => x.value); if (!ev.keys.length) return toast('حدّد حصة واحدة على الأقل'); }
       if (editIdx >= 0) S.events[editIdx] = ev; else S.events.push(ev);
-      editIdx = -1; save(); rEvents();
+      editIdx = -1; save(); rEvents(); toast('تم الحفظ');
     };
     if ($('#ex')) $('#ex').onclick = () => { editIdx = -1; rEvents(); };
-    document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => { if (confirm('حذف هذا اليوم؟')) { S.events.splice(+b.dataset.dl, 1); save(); rEvents(); } });
-    document.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { editIdx = +b.dataset.ed; rEvents(); window.scrollTo(0, 0); });
+    $$('[data-dl]').forEach(b => b.onclick = () => { if (confirm('حذف هذا اليوم؟')) { S.events.splice(+b.dataset.dl, 1); editIdx = -1; save(); rEvents(); } });
+    $$('[data-ed]').forEach(b => b.onclick = () => { editIdx = +b.dataset.ed; rEvents(); window.scrollTo(0, 0); });
   }
 
   /* ---------------- استعمال الزمن ---------------- */
   const DN = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
   function rTimetable() {
-    $('#tab-timetable').innerHTML = DN.map((n, d) => `<div class="card"><h2>${n}</h2><table class="t"><tr><th>من</th><th>إلى</th><th>السنة</th><th>القسم</th><th></th></tr>
-${(S.timetable[d] || []).map((s, i) => `<tr><td><input type="time" data-f="t1" data-d="${d}" data-i="${i}" value="${s.t1}"></td><td><input type="time" data-f="t2" data-d="${d}" data-i="${i}" value="${s.t2}"></td>
-<td><select data-f="lv" data-d="${d}" data-i="${i}">${[1, 2, 3, 4, 5].map(v => `<option ${v == s.lv ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-<td><input size="3" data-f="lt" data-d="${d}" data-i="${i}" value="${esc(s.lt)}"></td><td><button class="b del" data-rm="${d}:${i}">حذف</button></td></tr>`).join('')}</table>
-<button class="b sec" data-add="${d}" style="margin-top:8px">+ إضافة حصة</button></div>`).join('') + '<p class="muted">الحصة الواحدة في الأسبوع تُقارن بنهاية الأسبوع؛ والقسم ذو الحصتين تُقارن حصتاه بـ A وB حسب ترتيب الأيام. عدّل الجدول عند أي تغيير في استعمال الزمن.</p>';
-    document.querySelectorAll('#tab-timetable [data-f]').forEach(el => el.onchange = () => { const s = S.timetable[el.dataset.d][+el.dataset.i]; s[el.dataset.f] = el.dataset.f === 'lv' ? +el.value : el.value.trim(); save(); });
-    document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { (S.timetable[b.dataset.add] = S.timetable[b.dataset.add] || []).push({ t1: '08:00', t2: '09:00', lv: 1, lt: 'أ' }); save(); rTimetable(); });
-    document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const [d, i] = b.dataset.rm.split(':'); S.timetable[d].splice(+i, 1); save(); rTimetable(); });
+    $('#tab-timetable').innerHTML = DN.map((n, d) => `<div class="card"><h2>${n}</h2>
+${(S.timetable[d] || []).map((s, i) => { const at = `data-d="${d}" data-i="${i}"`; return `<div class="slot-ed">
+<label class="f">من<input type="time" data-f="t1" ${at} value="${esc(s.t1)}"></label><label class="f">إلى<input type="time" data-f="t2" ${at} value="${esc(s.t2)}"></label>
+<label class="f">السنة<select data-f="lv" ${at}>${[1, 2, 3, 4, 5].map(v => `<option ${v == s.lv ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+<label class="f">القسم<input data-f="lt" ${at} value="${esc(s.lt)}"></label><button class="b del" data-rm="${d}:${i}" style="grid-column:1/-1">حذف الحصة</button></div>`; }).join('')}
+<button class="b sec wide" data-add="${d}" style="margin-top:8px">+ إضافة حصة</button></div>`).join('') + '<p class="muted">الحصة الواحدة في الأسبوع تُقارن بنهاية الأسبوع؛ والقسم ذو الحصتين تُقارن حصتاه بـ A وB حسب ترتيب الأيام.</p>';
+    $$('#tab-timetable [data-f]').forEach(el => el.onchange = () => { const s = S.timetable[el.dataset.d][+el.dataset.i]; s[el.dataset.f] = el.dataset.f === 'lv' ? +el.value : el.value.trim(); save(); });
+    const keep = () => { const y = scrollY; save(); rTimetable(); scrollTo(0, y); };
+    $$('[data-add]').forEach(b => b.onclick = () => { (S.timetable[b.dataset.add] = S.timetable[b.dataset.add] || []).push({ t1: '08:00', t2: '09:00', lv: 1, lt: 'أ' }); keep(); });
+    $$('[data-rm]').forEach(b => b.onclick = () => { if (!confirm('حذف هذه الحصة؟')) return; const [d, i] = b.dataset.rm.split(':'); S.timetable[d].splice(+i, 1); keep(); });
+  }
+
+  /* ---------------- المخطط السنوي ---------------- */
+  let planG = 'g13', draft = null;
+  function codeName(c) {
+    if (c === '-') return '—'; if (c === 'H') return 'عطلة'; if (c === 'R') return 'معالجة';
+    const [d, k, n] = c.split(':');
+    return `م${d} · ` + (k === 'U' ? 'حصة ' + n : { D: 'تشخيصي', P: 'وضعية الانطلاق', I1: 'إدماجية 01', I2: 'إدماجية 02', K: 'إدماج كلي', T: 'تحصيلي' }[k]);
+  }
+  function allCodes(rows) {
+    const set = ['-', 'H', 'R'];
+    [1, 2, 3].forEach(d => { set.push(d + ':D', d + ':P'); (planG === 'g13' ? [1, 2, 3, 4, 5, 6, 7].flatMap(n => [n + 'أ', n + 'ب']) : [1, 2, 3, 4, 5, 6, 7]).forEach(n => set.push(d + ':U:' + n)); ['I1', 'I2', 'K', 'T'].forEach(k => set.push(d + ':' + k)); });
+    rows.forEach(r => r.slice(1).forEach(c => { if (!set.includes(c)) set.push(c); }));
+    return set;
+  }
+  function rPlan() {
+    const rows = E.planOf(S, planG), codes = allCodes(rows), sunNow = addDays(todayISO(), -E.P(todayISO()).getUTCDay());
+    const count = draft ? `${draft.g13.length} أسبوعاً (سنوات 1-3) و ${draft.g45.length} أسبوعاً (سنوات 4-5)` : '';
+    $('#tab-plan').innerHTML = `
+<div class="card"><h2>المخطط السنوي لبناء التعلمات</h2>
+<p class="muted">تُبنى منه حصص السنة كاملة حسب استعمال الزمن. ${S.plan ? 'تستعمل الآن مخططاً معدَّلاً.' : 'تستعمل الآن المخطط الرسمي المدمج 2026/2027.'}</p>
+<label class="f">استيراد مخطط من ملف PDF<input type="file" id="pf" accept="application/pdf"></label>
+${draft ? `<div class="warn" style="margin-top:8px">استُخرج: ${count}. راجِع الأسابيع أدناه بعد الاعتماد.</div><div class="row"><button class="b" id="pok">اعتماد المخطط المستورد</button><button class="b sec" id="pno">إلغاء</button></div>` : ''}
+<div class="row" style="margin-top:8px"><button class="b" id="pall" style="flex:1">بناء دفتر السنة كاملة</button>${S.plan ? '<button class="b del" id="preset">استرجاع الرسمي</button>' : ''}</div></div>
+<div class="seg" id="pg"><button data-v="g13" class="${planG === 'g13' ? 'on' : ''}">السنوات 1-2-3</button><button data-v="g45" class="${planG === 'g45' ? 'on' : ''}">السنتان 4-5</button></div>
+<div class="card">${rows.map((r, i) => `<div class="wk${r.length < 3 ? ' one' : ''}${r[0] === sunNow ? ' now' : ''}"><span><b>${i + 1}</b><br><bdi dir="ltr" class="muted">${r[0].slice(8)}/${r[0].slice(5, 7)}</bdi></span>${r.slice(1).map((c, j) => `<select data-w="${i}" data-s="${j + 1}">${codes.map(x => `<option value="${esc(x)}" ${x === c ? 'selected' : ''}>${esc(codeName(x))}</option>`).join('')}</select>`).join('')}</div>`).join('')}</div>`;
+    $$('#pg button').forEach(b => b.onclick = () => { planG = b.dataset.v; rPlan(); });
+    const own = () => { if (!S.plan) S.plan = { g13: clone(PLAN.g13), g45: clone(PLAN.g45) }; if (!S.plan[planG] || !S.plan[planG].length) S.plan[planG] = clone(PLAN[planG]); };
+    $$('[data-w]').forEach(el => el.onchange = () => { own(); S.plan[planG][+el.dataset.w][+el.dataset.s] = el.value; save(); toast('تم الحفظ'); });
+    $('#pf').onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return; toast('جارٍ قراءة الملف…');
+      try { const p = PdfImport.parsePlan(await PdfImport.read(f)); if (!p.g13.length && !p.g45.length) return toast('لم أجد جدولاً بتواريخ في هذا الملف'); draft = p; rPlan(); }
+      catch (e) { console.error(e); toast('تعذّرت قراءة الملف'); }
+    };
+    if (draft) {
+      $('#pok').onclick = () => { S.plan = { g13: draft.g13.length ? draft.g13 : clone(E.planOf(S, 'g13')), g45: draft.g45.length ? draft.g45 : clone(E.planOf(S, 'g45')) }; draft = null; save(); rPlan(); toast('تم اعتماد المخطط'); };
+      $('#pno').onclick = () => { draft = null; rPlan(); };
+    }
+    if ($('#preset')) $('#preset').onclick = () => { if (confirm('العودة إلى المخطط الرسمي؟')) { S.plan = null; save(); rPlan(); } };
+    $('#pall').onclick = () => {
+      const all = [...E.planOf(S, 'g13'), ...E.planOf(S, 'g45')].map(r => r[0]).sort();
+      S.settings.endDate = addDays(all[all.length - 1], 4); save(); view.range = 'year'; view.layout = 'sheet'; show('journal'); toast('بُني دفتر السنة كاملة');
+    };
   }
 
   /* ---------------- المقاطع ---------------- */
-  let uSel = { lv: 1, dom: 1 };
+  let uSel = { lv: 1, dom: 1 }, pasted = '';
   function domainCodes(lv, dom) {
-    const rows = PLAN[E.group(lv)], seen = [];
-    rows.forEach(r => { for (let i = 1; i < r.length; i++) if (/^\d:/.test(r[i]) && r[i].split(':')[0] == dom && !seen.includes(r[i])) seen.push(r[i]); });
+    const seen = [];
+    E.planOf(S, E.group(lv)).forEach(r => { for (let i = 1; i < r.length; i++) if (/^\d:/.test(r[i]) && r[i].split(':')[0] == dom && !seen.includes(r[i])) seen.push(r[i]); });
     return seen;
   }
   function rUnits() {
     const codes = domainCodes(uSel.lv, uSel.dom);
     $('#tab-units').innerHTML = `<div class="card"><div class="row"><label class="f">السنة<select id="ul">${[1, 2, 3, 4, 5].map(v => `<option ${v == uSel.lv ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-<label class="f">الميدان<select id="ud">${[1, 2, 3].map(v => `<option value="${v}" ${v == uSel.dom ? 'selected' : ''}>${PLAN.domains[v]}</option>`).join('')}</select></label>
-<button class="b" id="us">حفظ هذا الميدان</button></div>
-<div class="muted">املأ «الأهداف التعليمية» (التعلمات) و«محتوى التعلم» لكل حصة. يمكنك أيضاً لصق جدول من Excel (عمودان: التعلمات ثم محتوى التعلم) بالترتيب أدناه.</div>
-<div class="row" style="margin-top:8px"><textarea id="ub" placeholder="الصق هنا أسطراً مفصولة بـ Tab: التعلمات ⇥ محتوى التعلم"></textarea><button class="b sec" id="ubb">تعبئة الحقول من اللصق</button></div></div>
-${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; return `<div class="card"><h2>${i + 1}. ${esc(E.label(c, uSel.lv))}</h2>
+<label class="f">الميدان<select id="ud">${[1, 2, 3].map(v => `<option value="${v}" ${v == uSel.dom ? 'selected' : ''}>${PLAN.domains[v]}</option>`).join('')}</select></label></div>
+<label class="f">📄 استخراج المقطع من ملف PDF<input type="file" id="uf" accept="application/pdf"></label>
+<p class="muted">اختر السنة والميدان أولاً. يظهر النص المستخرج أدناه: سطر لكل حصة (التعلمات ثم فاصل Tab ثم المحتوى). صحّحه ثم اضغط «تعبئة الحقول» ثم «حفظ». يمكنك أيضاً اللصق من Excel. الملفات المصوّرة (سكانر) لا يُستخرج منها نص.</p>
+<textarea id="ub" style="min-height:130px" placeholder="التعلمات ⇥ محتوى التعلم">${esc(pasted)}</textarea>
+<div class="row" style="margin-top:8px"><button class="b sec" id="ubb" style="flex:1">تعبئة الحقول</button><button class="b" id="us" style="flex:1">حفظ الميدان</button></div></div>
+${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; return `<details class="card" ${u.o || u.c ? '' : 'open'} data-card="${i}"><summary>${i + 1}. ${esc(E.label(c, uSel.lv))} ${u.o || u.c ? '✔' : ''}</summary>
 <label class="f">الأهداف التعليمية (التعلمات)<textarea data-c="${esc(c)}" data-k="o">${esc(u.o)}</textarea></label>
-<label class="f" style="margin-top:6px">محتوى التعلم<textarea data-c="${esc(c)}" data-k="c">${esc(u.c)}</textarea></label></div>`; }).join('')}
+<label class="f" style="margin-top:6px">محتوى التعلم<textarea data-c="${esc(c)}" data-k="c">${esc(u.c)}</textarea></label></details>`; }).join('')}
 <div class="card"><h2>نسخ احتياطي للمقاطع</h2><div class="row"><button class="b sec" id="ue">تصدير JSON</button><label class="f">استيراد JSON<input type="file" id="ui" accept=".json"></label></div></div>`;
     $('#ul').onchange = $('#ud').onchange = () => { uSel = { lv: +$('#ul').value, dom: +$('#ud').value }; rUnits(); };
+    const field = (c, k) => $(`textarea[data-c="${c}"][data-k="${k}"]`);
     $('#us').onclick = () => {
       S.units[uSel.lv] = S.units[uSel.lv] || {};
-      codes.forEach(c => { const o = $(`textarea[data-c="${c}"][data-k="o"]`).value.trim(), ct = $(`textarea[data-c="${c}"][data-k="c"]`).value.trim(); S.units[uSel.lv][c] = { o, c: ct }; });
-      save(); alert('تم الحفظ');
+      codes.forEach(c => { S.units[uSel.lv][c] = { o: field(c, 'o').value.trim(), c: field(c, 'c').value.trim() }; });
+      save(); pasted = ''; rUnits(); toast('تم الحفظ');
     };
-    $('#ubb').onclick = () => { $('#ub').value.split('\n').filter(l => l.trim()).forEach((l, i) => { const [o, ct] = l.split('\t'); if (!codes[i]) return; $(`textarea[data-c="${codes[i]}"][data-k="o"]`).value = (o || '').trim(); $(`textarea[data-c="${codes[i]}"][data-k="c"]`).value = (ct || '').trim(); }); };
+    $('#ub').oninput = () => pasted = $('#ub').value;
+    $('#ubb').onclick = () => {
+      const lines = $('#ub').value.split('\n').filter(l => l.trim());
+      if (!lines.length) return toast('لا يوجد نص');
+      lines.slice(0, codes.length).forEach((l, i) => { const [o, ct] = l.split('\t'); field(codes[i], 'o').value = (o || '').trim(); field(codes[i], 'c').value = (ct || '').trim(); $(`[data-card="${i}"]`).open = true; });
+      toast(`عُبّئت ${Math.min(lines.length, codes.length)} من ${codes.length} — راجعها ثم احفظ`);
+    };
+    $('#uf').onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return; toast('جارٍ قراءة الملف…');
+      try {
+        const pages = await PdfImport.read(f), rows = PdfImport.parseUnits(pages);
+        pasted = rows.length ? rows.join('\n') : PdfImport.plain(pages);
+        $('#ub').value = pasted; toast(pasted.trim() ? `استُخرج ${rows.length} سطراً` : 'لا يوجد نص في الملف (ربما صور)');
+      } catch (e) { console.error(e); toast('تعذّرت قراءة الملف'); }
+    };
     $('#ue').onclick = () => download('units.json', JSON.stringify(S.units, null, 1));
-    $('#ui').onchange = ev => readFile(ev, t => { const o = JSON.parse(t); Object.keys(o).forEach(lv => { S.units[lv] = Object.assign(S.units[lv] || {}, o[lv]); }); save(); rUnits(); alert('تم الاستيراد'); });
+    $('#ui').onchange = ev => readFile(ev, t => { const o = JSON.parse(t); Object.keys(o).forEach(lv => { S.units[lv] = Object.assign(S.units[lv] || {}, o[lv]); }); save(); rUnits(); toast('تم الاستيراد'); });
   }
 
   /* ---------------- الإعدادات ---------------- */
   function rSettings() {
-    const s = S.settings, cl = classesOf();
+    const s = S.settings, cl = classesOf(), chk = (id, v, t) => `<label class="c"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}> ${t}</label>`;
     $('#tab-settings').innerHTML = `
-<div class="card"><h2>عام</h2><div class="row">
-<label class="f">اسم المؤسسة<input id="sc" value="${esc(s.school)}"></label>
-<label class="f">أول يوم عمل فعلي<input type="date" id="sd" value="${s.startDate}"></label>
-<label class="f">آخر يوم يُحسب في الدفتر<input type="date" id="se" value="${s.endDate}"></label>
-<label class="f">أقصى عدد وحدات في الحصة<select id="sm">${[1, 2, 3].map(v => `<option ${v == s.maxMerge ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
-<div class="row"><label class="f">بداية الأسابيع غير المنجزة<input type="date" id="si" value="${s.introFrom}"></label>
-<label class="f" style="flex:1;min-width:240px">ملاحظة تلك الأسابيع<input id="sn" value="${esc(s.introNote)}"></label></div></div>
-<div class="card"><h2>الحصص المحذوفة من التدرج</h2>
-<label><input type="checkbox" id="k1" ${s.skipI1 ? 'checked' : ''}> حذف الحصة الإدماجية 01 لكل الأقسام</label><br>
-<label><input type="checkbox" id="k2" ${s.skipI2 ? 'checked' : ''}> حذف الحصة الإدماجية 02 لكل الأقسام</label><br>
-<label><input type="checkbox" id="k3" ${s.skipK ? 'checked' : ''}> حذف الإدماج الكلي لكل الأقسام</label>
-<h2 style="margin-top:12px">استثناءات حسب القسم</h2><table class="t"><tr><th>القسم</th><th>إدماجية 01</th><th>إدماجية 02</th><th>إدماج كلي</th></tr>
-${cl.map(c => { const x = (s.classSkip || {})[c.key] || {}; return `<tr><td>سنة ${c.lv} ${esc(c.lt)}</td>${['I1', 'I2', 'K'].map(t => `<td><input type="checkbox" data-ck="${c.key}" data-t="${t}" ${x[t] ? 'checked' : ''}></td>`).join('')}</tr>`; }).join('')}</table></div>
-<div class="card"><h2>العطل</h2><table class="t"><tr><th>من</th><th>إلى</th><th>الاسم</th><th></th></tr>
-${S.breaks.map((b, i) => `<tr><td><input type="date" data-b="from" data-i="${i}" value="${b.from}"></td><td><input type="date" data-b="to" data-i="${i}" value="${b.to}"></td><td><input data-b="label" data-i="${i}" value="${esc(b.label)}"></td><td><button class="b del" data-bd="${i}">حذف</button></td></tr>`).join('')}</table>
-<button class="b sec" id="ba" style="margin-top:8px">+ إضافة عطلة</button></div>
-<div class="card"><h2>نسخة احتياطية</h2><div class="row"><button class="b" id="xe">تصدير كل البيانات</button><label class="f">استيراد<input type="file" id="xi" accept=".json"></label><button class="b del" id="xr">إعادة الضبط الافتراضي</button></div>
-<p class="muted">البيانات محفوظة في هذا المتصفح فقط؛ صدّرها للنقل إلى جهاز آخر.</p></div>`;
+<div class="card"><h2>عام</h2><div class="row"><label class="f">اسم المؤسسة<input id="sc" value="${esc(s.school)}"></label></div>
+<div class="row"><label class="f">أول يوم عمل فعلي<input type="date" id="sd" value="${esc(s.startDate)}"></label>
+<label class="f">آخر يوم في الدفتر<input type="date" id="se" value="${esc(s.endDate)}"></label></div>
+<div class="row"><label class="f">أقصى عدد وحدات في الحصة<select id="sm">${[1, 2, 3].map(v => `<option ${v == s.maxMerge ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+<label class="f">بداية الأسابيع غير المنجزة<input type="date" id="si" value="${esc(s.introFrom)}"></label></div>
+<div class="row"><label class="f">ملاحظة تلك الأسابيع<input id="sn" value="${esc(s.introNote)}"></label></div></div>
+<div class="card"><h2>الحصص المحذوفة من التدرج</h2>${chk('k1', s.skipI1, 'حذف الإدماجية 01 لكل الأقسام')}${chk('k2', s.skipI2, 'حذف الإدماجية 02 لكل الأقسام')}${chk('k3', s.skipK, 'حذف الإدماج الكلي لكل الأقسام')}
+<h2 style="margin-top:12px">استثناءات حسب القسم</h2><table class="t"><tr><th>القسم</th><th>إد. 01</th><th>إد. 02</th><th>كلي</th></tr>
+${cl.map(c => { const x = (s.classSkip || {})[c.key] || {}; return `<tr><td>سنة ${c.lv} ${esc(c.lt)}</td>${['I1', 'I2', 'K'].map(t => `<td><input type="checkbox" data-ck="${esc(c.key)}" data-t="${t}" ${x[t] ? 'checked' : ''}></td>`).join('')}</tr>`; }).join('')}</table></div>
+<div class="card"><h2>العطل</h2>${S.breaks.map((b, i) => `<div class="slot-ed"><label class="f">من<input type="date" data-b="from" data-i="${i}" value="${esc(b.from)}"></label><label class="f">إلى<input type="date" data-b="to" data-i="${i}" value="${esc(b.to)}"></label><input data-b="label" data-i="${i}" value="${esc(b.label)}"><button class="b del" data-bd="${i}">حذف</button></div>`).join('')}
+<button class="b sec wide" id="ba" style="margin-top:8px">+ إضافة عطلة</button></div>
+<div class="card"><h2>نسخة احتياطية</h2><div class="row"><button class="b" id="xe">تصدير كل البيانات</button><button class="b del" id="xr">إعادة الضبط</button></div><label class="f">استيراد نسخة<input type="file" id="xi" accept=".json"></label>
+<p class="muted">البيانات محفوظة في هذا الهاتف/المتصفح فقط؛ صدّرها بانتظام.</p></div>`;
     const bind = (id, fn) => $('#' + id).onchange = () => { fn($('#' + id)); save(); };
-    bind('sc', e => s.school = e.value); bind('sd', e => s.startDate = e.value); bind('se', e => s.endDate = e.value); bind('sm', e => s.maxMerge = +e.value);
+    bind('sc', e => s.school = e.value); bind('sd', e => s.startDate = e.value || s.startDate); bind('se', e => s.endDate = e.value || s.endDate); bind('sm', e => s.maxMerge = +e.value);
     bind('si', e => s.introFrom = e.value); bind('sn', e => s.introNote = e.value);
     bind('k1', e => s.skipI1 = e.checked); bind('k2', e => s.skipI2 = e.checked); bind('k3', e => s.skipK = e.checked);
-    document.querySelectorAll('[data-ck]').forEach(el => el.onchange = () => { s.classSkip = s.classSkip || {}; (s.classSkip[el.dataset.ck] = s.classSkip[el.dataset.ck] || {})[el.dataset.t] = el.checked; save(); });
-    document.querySelectorAll('[data-b]').forEach(el => el.onchange = () => { S.breaks[+el.dataset.i][el.dataset.b] = el.value; save(); });
-    document.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => { S.breaks.splice(+b.dataset.bd, 1); save(); rSettings(); });
-    $('#ba').onclick = () => { S.breaks.push({ from: s.endDate, to: s.endDate, label: 'عطلة' }); save(); rSettings(); };
+    $$('[data-ck]').forEach(el => el.onchange = () => { s.classSkip = s.classSkip || {}; (s.classSkip[el.dataset.ck] = s.classSkip[el.dataset.ck] || {})[el.dataset.t] = el.checked; save(); });
+    $$('[data-b]').forEach(el => el.onchange = () => { S.breaks[+el.dataset.i][el.dataset.b] = el.value; save(); });
+    const keep = () => { const y = scrollY; save(); rSettings(); scrollTo(0, y); };
+    $$('[data-bd]').forEach(b => b.onclick = () => { if (confirm('حذف هذه العطلة؟')) { S.breaks.splice(+b.dataset.bd, 1); keep(); } });
+    $('#ba').onclick = () => { S.breaks.push({ from: todayISO(), to: todayISO(), label: 'عطلة' }); keep(); };
     $('#xe').onclick = () => download('cahier-journal-backup.json', JSON.stringify(S, null, 1));
-    $('#xi').onchange = ev => readFile(ev, t => { S = Object.assign(clone(DEFAULT_STATE), JSON.parse(t)); save(); rSettings(); alert('تم الاستيراد'); });
+    $('#xi').onchange = ev => readFile(ev, t => { const o = JSON.parse(t); if (!o.timetable || !o.settings) throw new Error('bad'); S = normalize(o); save(); rSettings(); toast('تم الاستيراد'); });
     $('#xr').onclick = () => { if (confirm('سيتم مسح كل بياناتك والعودة للإعدادات الافتراضية. متأكد؟')) { S = clone(DEFAULT_STATE); save(); rSettings(); } };
   }
 
-  function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); }
-  function readFile(ev, cb) { const f = ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { cb(r.result); } catch (e) { alert('ملف غير صالح'); } }; r.readAsText(f); }
+  function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+  function readFile(ev, cb) { const f = ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { cb(r.result); } catch (e) { toast('ملف غير صالح'); } }; r.readAsText(f); }
 
   show('journal');
 })();

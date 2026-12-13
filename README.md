@@ -2,9 +2,16 @@
 
 تطبيق ويب ثابت (بدون خادم) يبني الدفتر اليومي تلقائياً من التدرج السنوي 2026/2027 ومن استعمال الزمن، ويُعدّل نفسه عند كل يوم لم تعمل فيه.
 
+## الجديد
+- واجهة للهاتف مع وضع ليلي، وعرض الحصص كبطاقات أو كورقة A4.
+- زر «تثبيت» (PWA) ويعمل دون إنترنت بعد أول فتح.
+- تبويب «المخطط»: عرض المخطط السنوي وتعديله واستيراده من PDF وبناء دفتر السنة كاملة.
+- استخراج المقاطع من ملف PDF نصي (مع مراجعة قبل الحفظ).
+- لتغيير الأيقونة: استبدل `icons/icon-512.png` و`icons/icon-192.png` و`icons/apple-touch-icon.png`.
+
 ## النشر على GitHub Pages
 1. أنشئ مستودعاً جديداً على GitHub (مثلاً `cahier-journal`).
-2. ارفع كل ملفات هذا المجلد إلى جذر المستودع: `index.html`, `style.css`, `app.js`, `engine.js`, `data.js`, `base_units.js`, `README.md`.
+2. ارفع كل ملفات هذا المجلد إلى جذر المستودع: `index.html`, `style.css`, `app.js`, `engine.js`, `data.js`, `base_units.js`, `sheet.js`, `pdfimport.js`, `sw.js`, `manifest.webmanifest`, المجلدين `vendor` و`icons`, `README.md`.
 3. من **Settings ← Pages** اختر **Deploy from a branch** ثم الفرع `main` والمجلد `/ (root)` ثم Save.
 4. بعد دقيقة يظهر الرابط: `https://اسم-حسابك.github.io/cahier-journal/`.
 

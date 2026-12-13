@@ -24,11 +24,11 @@ const PLAN = {
 };
 
 const DEFAULT_STATE = {
-  v: 1,
+  v: 2,
   settings: {
     school: 'إسماعيل بنعمر',
     startDate: '2026-10-11',          // أول يوم عمل فعلي
-    endDate: '2026-12-16',            // آخر يوم يُعرض في الدفتر
+    endDate: '2027-05-13',            // آخر يوم يُحسب في الدفتر (سنة كاملة)
     introFrom: '2026-09-21',
     introNote: 'لم تنجز الحصص لعدم إنجاز استعمال الزمن',
     maxMerge: 2,                      // أقصى عدد وحدات في حصة واحدة
@@ -58,5 +58,6 @@ const DEFAULT_STATE = {
     { date:'2026-11-26', scope:'all', reason:'الانتخابات (المؤسسة مركز اقتراع)', showContent:false },
     { date:'2026-11-29', scope:'all', reason:'الانتخابات (المؤسسة مركز اقتراع)', showContent:false }
   ],
+  plan: null, // مخطط سنوي معدَّل أو مستورد {g13, g45}؛ null = المخطط الرسمي المدمج
   units: {}   // مقاطع يضيفها المستخدم: units[level][code] = {o, c}
 };
