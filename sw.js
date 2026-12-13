@@ -1,6 +1,6 @@
 /* خدمة العمل دون اتصال: تخزين ملفات التطبيق محلياً */
-const V = 'cj-v3';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'data.js', 'base_units.js', 'manifest.webmanifest',
+const V = 'cj-v4';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'data.js', 'base_units.js', 'pdfunits.js', 'pdfui.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/cairo-arabic-400-normal.woff2', 'fonts/cairo-arabic-600-normal.woff2', 'fonts/cairo-arabic-700-normal.woff2', 'fonts/cairo-arabic-800-normal.woff2',
   'fonts/cairo-latin-400-normal.woff2', 'fonts/cairo-latin-600-normal.woff2', 'fonts/cairo-latin-700-normal.woff2', 'fonts/cairo-latin-800-normal.woff2'];
