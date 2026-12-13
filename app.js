@@ -15,6 +15,8 @@
     /* ترقية من النسخة 1: آخر يوم الافتراضي القديم يصبح نهاية السنة */
     if (!(o.v >= 2) && n.settings.endDate === '2026-12-16') n.settings.endDate = DEFAULT_STATE.settings.endDate;
     n.v = 2;
+    /* تنظيف ما حُفظ خطأً من ترويسة الصفحات */
+    Object.values(n.units || {}).forEach(u => Object.keys(u).forEach(k => { if (/^\s*(المؤسسة|الأستاذ|الجمهورية)/.test(u[k].o || '')) delete u[k]; }));
     return n;
   }
   function load() {
@@ -216,7 +218,7 @@ ${draft ? `<div class="warn" style="margin-top:8px">استُخرج: ${count}. ر
   }
 
   /* ---------------- المقاطع ---------------- */
-  let uSel = { lv: 1, dom: 1 }, pasted = '', batch = [];
+  let uSel = { lv: 1, dom: 1 }, pasted = '', batch = [], report = '';
   function domainCodes(lv, dom) {
     const seen = [];
     E.planOf(S, E.group(lv)).forEach(r => { for (let i = 1; i < r.length; i++) if (/^\d:/.test(r[i]) && r[i].split(':')[0] == dom && !seen.includes(r[i])) seen.push(r[i]); });
@@ -226,8 +228,9 @@ ${draft ? `<div class="warn" style="margin-top:8px">استُخرج: ${count}. ر
     const codes = domainCodes(uSel.lv, uSel.dom);
     const opts = (list, cur) => `<option value="0">— اختر —</option>` + list.map(([v, n]) => `<option value="${v}" ${v == cur ? 'selected' : ''}>${n}</option>`).join('');
     const bulk = `<div class="card"><h2>📚 رفع مقاطع كل السنوات دفعة واحدة</h2>
-<label class="f">اختر ملفاً واحداً أو عدة ملفات PDF<input type="file" id="bf" accept="application/pdf" multiple></label>
-<p class="muted">تُفرز السنة والميدان تلقائياً من عناوين الملف أو اسمه. راجع كل جزء ثم احفظ الكل. سطر لكل حصة: التعلمات ثم Tab ثم المحتوى.</p>
+<label class="f">اختر ملف PDF (أو عدة ملفات)<input type="file" id="bf" accept="application/pdf" multiple></label>
+<p class="muted">ملف «مخطط الوحدة التعلمية» يُقرأ ويُحفظ تلقائياً لكل سنة وميدان. الملفات ذات الشكل المختلف تظهر هنا للمراجعة قبل الحفظ (سطر لكل حصة: التعلمات ثم Tab ثم المحتوى).</p>
+${report ? `<div class="note good">${report}</div>` : ''}
 ${batch.map((g, i) => { const need = g.lv && g.dom ? domainCodes(g.lv, g.dom).length : 0; return `<details style="border-top:1px solid var(--bd);padding:8px 0" ${need && need === g.rows.length ? '' : 'open'}><summary>${g.lv ? 'سنة ' + g.lv : 'سنة ؟'} · ${g.dom ? PLAN.domains[g.dom] : 'ميدان ؟'} — ${g.rows.length}${need ? ' من ' + need : ''} حصة</summary>
 <div class="muted">${esc(g.file)}</div>
 <div class="row"><label class="f">السنة<select data-bl="${i}">${opts([1, 2, 3, 4, 5].map(v => [v, v]), g.lv)}</select></label><label class="f">الميدان<select data-bm="${i}">${opts([1, 2, 3].map(v => [v, PLAN.domains[v]]), g.dom)}</select></label></div>
@@ -236,8 +239,7 @@ ${need && need !== g.rows.length ? '<div class="warn">العدد لا يطابق
 ${batch.length ? '<div class="row"><button class="b" id="bs" style="flex:1">حفظ الكل</button><button class="b sec" id="bx">إلغاء</button></div>' : ''}</div>`;
     $('#tab-units').innerHTML = bulk + `<div class="card"><h2>تعديل سنة وميدان</h2><div class="row"><label class="f">السنة<select id="ul">${[1, 2, 3, 4, 5].map(v => `<option ${v == uSel.lv ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
 <label class="f">الميدان<select id="ud">${[1, 2, 3].map(v => `<option value="${v}" ${v == uSel.dom ? 'selected' : ''}>${PLAN.domains[v]}</option>`).join('')}</select></label></div>
-<label class="f">📄 استخراج المقطع من ملف PDF<input type="file" id="uf" accept="application/pdf"></label>
-<p class="muted">اختر السنة والميدان أولاً. يظهر النص المستخرج أدناه: سطر لكل حصة (التعلمات ثم فاصل Tab ثم المحتوى). صحّحه ثم اضغط «تعبئة الحقول» ثم «حفظ». يمكنك أيضاً اللصق من Excel. الملفات المصوّرة (سكانر) لا يُستخرج منها نص.</p>
+<p class="muted">للتعديل اليدوي: عدّل الحقول أدناه، أو الصق جدولاً من Excel (التعلمات ثم Tab ثم المحتوى) واضغط «تعبئة الحقول» ثم «حفظ».</p>
 <textarea id="ub" style="min-height:130px" placeholder="التعلمات ⇥ محتوى التعلم">${esc(pasted)}</textarea>
 <div class="row" style="margin-top:8px"><button class="b sec" id="ubb" style="flex:1">تعبئة الحقول</button><button class="b" id="us" style="flex:1">حفظ الميدان</button></div>
 <button class="b del wide" id="ur">مسح المحفوظ لهذه السنة والميدان</button></div>
@@ -252,8 +254,16 @@ ${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; ret
         try { const g = PdfImport.split(await PdfImport.read(f), f.name); if (g.length) found.push(...g); else failed.push(f.name); }
         catch (e) { console.error(e); failed.push(f.name); }
       }
-      batch = found; rUnits();
-      if (failed.length) alert('لم أستخرج حصصاً من: ' + failed.join('، ') + '\n(قد تكون ملفات مصوّرة)'); else toast(`استُخرج ${found.length} جزءاً — راجعها ثم احفظ`);
+      /* الجداول المعروفة تُحفظ مباشرة حسب نوع كل حصة */
+      const auto = found.filter(g => g.units && g.lv && g.dom), done = [];
+      auto.forEach(g => {
+        S.units[g.lv] = S.units[g.lv] || {};
+        g.units.forEach(u => { S.units[g.lv][u.code] = { o: u.o, c: u.c }; });
+        done.push(`✔ سنة ${g.lv} · ${PLAN.domains[g.dom]}: ${g.units.length} حصة`);
+      });
+      if (auto.length) { save(); uSel = { lv: auto[0].lv, dom: auto[0].dom }; }
+      report = done.join('<br>'); batch = found.filter(g => !auto.includes(g)); rUnits();
+      if (failed.length) alert('لم أستخرج حصصاً من: ' + failed.join('، ') + '\n(قد تكون ملفات مصوّرة)'); else toast(batch.length ? 'راجع الأجزاء ثم احفظ' : 'تم الاستخراج والحفظ');
     };
     $$('[data-bl]').forEach(el => el.onchange = () => { batch[el.dataset.bl].lv = +el.value; rUnits(); });
     $$('[data-bm]').forEach(el => el.onchange = () => { batch[el.dataset.bm].dom = +el.value; rUnits(); });
@@ -290,14 +300,6 @@ ${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; ret
       if (!lines.length) return toast('لا يوجد نص');
       lines.slice(0, codes.length).forEach((l, i) => { const [o, ct] = l.split('\t'); field(codes[i], 'o').value = (o || '').trim(); field(codes[i], 'c').value = (ct || '').trim(); $(`[data-card="${i}"]`).open = true; });
       toast(`عُبّئت ${Math.min(lines.length, codes.length)} من ${codes.length} — راجعها ثم احفظ`);
-    };
-    $('#uf').onchange = async ev => {
-      const f = ev.target.files[0]; if (!f) return; toast('جارٍ قراءة الملف…');
-      try {
-        const pages = await PdfImport.read(f), rows = PdfImport.parseUnits(pages);
-        pasted = rows.length ? rows.join('\n') : PdfImport.plain(pages);
-        $('#ub').value = pasted; toast(pasted.trim() ? `استُخرج ${rows.length} سطراً` : 'لا يوجد نص في الملف (ربما صور)');
-      } catch (e) { console.error(e); toast('تعذّرت قراءة الملف'); }
     };
     $('#ue').onclick = () => download('units.json', JSON.stringify(S.units, null, 1));
     $('#ui').onchange = ev => readFile(ev, t => { const o = JSON.parse(t); Object.keys(o).forEach(lv => { S.units[lv] = Object.assign(S.units[lv] || {}, o[lv]); }); save(); rUnits(); toast('تم الاستيراد'); });
