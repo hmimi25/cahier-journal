@@ -74,7 +74,10 @@
   }
 
   /* المقاطع: سطر لكل حصة «التعلمات ⇥ محتوى التعلم» */
-  function parseUnits(pages) {
+  /* أسطر الترويسة والتوقيع ليست حصصاً */
+  const META = /المؤسس|الأستاذ|األستاذ|الجمهور|مدير|المفتش|مفتش|وزارة|السنة الدراسية|المستوى\s*:|التوقيع/;
+  function parseUnits(all) {
+    const pages = all.map(p => p.filter(l => !META.test(l.cells.map(c => c.s).join(' '))));
     const recs = [];
     pages.forEach(lines => {
       let cur = null, lastY = 0;

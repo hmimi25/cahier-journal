@@ -239,7 +239,8 @@ ${batch.length ? '<div class="row"><button class="b" id="bs" style="flex:1">حف
 <label class="f">📄 استخراج المقطع من ملف PDF<input type="file" id="uf" accept="application/pdf"></label>
 <p class="muted">اختر السنة والميدان أولاً. يظهر النص المستخرج أدناه: سطر لكل حصة (التعلمات ثم فاصل Tab ثم المحتوى). صحّحه ثم اضغط «تعبئة الحقول» ثم «حفظ». يمكنك أيضاً اللصق من Excel. الملفات المصوّرة (سكانر) لا يُستخرج منها نص.</p>
 <textarea id="ub" style="min-height:130px" placeholder="التعلمات ⇥ محتوى التعلم">${esc(pasted)}</textarea>
-<div class="row" style="margin-top:8px"><button class="b sec" id="ubb" style="flex:1">تعبئة الحقول</button><button class="b" id="us" style="flex:1">حفظ الميدان</button></div></div>
+<div class="row" style="margin-top:8px"><button class="b sec" id="ubb" style="flex:1">تعبئة الحقول</button><button class="b" id="us" style="flex:1">حفظ الميدان</button></div>
+<button class="b del wide" id="ur">مسح المحفوظ لهذه السنة والميدان</button></div>
 ${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; return `<details class="card" ${u.o || u.c ? '' : 'open'} data-card="${i}"><summary>${i + 1}. ${esc(E.label(c, uSel.lv))} ${u.o || u.c ? '✔' : ''}</summary>
 <label class="f">الأهداف التعليمية (التعلمات)<textarea data-c="${esc(c)}" data-k="o">${esc(u.o)}</textarea></label>
 <label class="f" style="margin-top:6px">محتوى التعلم<textarea data-c="${esc(c)}" data-k="c">${esc(u.c)}</textarea></label></details>`; }).join('')}
@@ -277,6 +278,11 @@ ${codes.map((c, i) => { const u = E.unit(S, uSel.lv, c) || { o: '', c: '' }; ret
       S.units[uSel.lv] = S.units[uSel.lv] || {};
       codes.forEach(c => { S.units[uSel.lv][c] = { o: field(c, 'o').value.trim(), c: field(c, 'c').value.trim() }; });
       save(); pasted = ''; rUnits(); toast('تم الحفظ');
+    };
+    $('#ur').onclick = () => {
+      if (!confirm('مسح ما حفظته لهذه السنة وهذا الميدان؟')) return;
+      codes.forEach(c => { if (S.units[uSel.lv]) delete S.units[uSel.lv][c]; });
+      save(); rUnits(); toast('تم المسح');
     };
     $('#ub').oninput = () => pasted = $('#ub').value;
     $('#ubb').onclick = () => {
